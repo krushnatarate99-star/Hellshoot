@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Astro Stacker — stack your night frames</title>
+<style>
+  :root{
+    --amber:#ffb000; --amber-dim:rgba(255,176,0,.16);
+    --bg:#000; --panel:#111113; --panel2:#18181b;
+    --line:rgba(255,255,255,.10); --txt:#f2f2f4; --muted:#8a8a92;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--txt);font-family:var(--sans)}
+  body{padding:0 0 calc(28px + env(safe-area-inset-bottom))}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#000;z-index:5}
+  header h1{margin:0;font-size:13px;letter-spacing:1.6px;font-weight:700}
+  header h1 b{color:var(--amber)}
+  header .v{font:10px var(--mono);color:#5a5a63}
+  main{padding:16px;max-width:760px;margin:0 auto}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+  .pick{display:flex;flex-direction:column;align-items:center;gap:10px;padding:26px 14px;border:1.5px dashed rgba(255,255,255,.18);border-radius:12px;text-align:center}
+  .pick.drag{border-color:var(--amber);background:var(--amber-dim)}
+  .pick h2{margin:0;font-size:14px;font-weight:600}
+  .pick p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
+  .btn{display:inline-block;background:var(--amber);color:#000;font-weight:700;font-size:13px;padding:12px 18px;border-radius:8px}
+  .btn.ghost{background:#1b1b1f;color:#e8e8ea;border:1px solid var(--line);font-weight:600}
+  .btn:disabled{opacity:.4}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05);font-size:13px}
+  .row:last-child{border-bottom:0}
+  .row .sub{display:block;font-size:10.5px;color:#6d6d76;margin-top:2px;line-height:1.35}
+  .seg{display:flex;gap:4px;flex:none}
+  .seg button{font:700 10px/1 var(--mono);padding:7px 9px;border-radius:5px;border:1px solid var(--line);color:var(--muted);background:#151517}
+  .seg button.on{background:var(--amber);color:#000;border-color:var(--amber)}
+  .sw{width:44px;height:25px;border-radius:999px;background:#2a2a30;position:relative;flex:none;transition:background .15s}
+  .sw:after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .15s}
+  .sw.on{background:var(--amber)}
+  .sw.on:after{transform:translateX(19px)}
+  #files{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .chip{font:11px var(--mono);color:#cfcfd4;background:#1b1b1f;border:1px solid var(--line);border-radius:5px;padding:5px 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #bar{height:4px;background:#222228;border-radius:3px;overflow:hidden;margin:12px 0 8px;display:none}
+  #bar.on{display:block}
+  #bar i{display:block;height:100%;width:0;background:var(--amber);transition:width .15s}
+  #status{font:11.5px var(--mono);color:var(--muted);min-height:16px}
+  #result{display:none}
+  #result.on{display:block}
+  #out{width:100%;border-radius:10px;border:1px solid var(--line);background:#000;display:block}
+  .stats{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .stat{font:11px var(--mono);color:#cfcfd4;background:#17171a;border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+  .stat b{color:var(--amber)}
+  .actions{display:flex;gap:8px;margin-top:10px}
+  .actions .btn{flex:1;text-align:center;text-decoration:none}
+  footer{text-align:center;font:10px var(--mono);color:#3c3c44;margin-top:18px}
+  .hint{font-size:11.5px;color:#6d6d76;line-height:1.55;margin:10px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>ASTRO <b>STACKER</b></h1>
+  <span class="v" id="ver">v1.0 · build 2026-12-14a</span>
+</header>
+
+<main>
+  <div class="card">
+    <div class="pick" id="drop">
+      <h2>Pick your night frames</h2>
+      <p>JPEG or DNG. DNG files are read through the preview embedded inside them,<br>so no RAW converter is needed.</p>
+      <button class="btn" id="pick">Choose files</button>
+      <input type="file" id="fileInput" multiple accept=".dng,.jpg,.jpeg,.png,image/*" style="display:none">
+      <div id="files"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>Align stars<small class="sub">Shifts each frame so the stars line up</small></span>
+      <button class="sw on" id="swAlign"></button>
+    </div>
+    <div class="row">
+      <span>Stretch<small class="sub">How hard to lift faint detail</small></span>
+      <div class="seg" id="segStretch">
+        <button data-v="8">SOFT</button><button data-v="20" class="on">MED</button><button data-v="35">STRONG</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>Output width</span>
+      <div class="seg" id="segWidth">
+        <button data-v="1200">1200</button><button data-v="1600" class="on">1600</button><button data-v="2400">2400</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>Vignette removal<small class="sub">Lifts the dark corners</small></span>
+      <button class="sw" id="swFlat"></button>
+    </div>
+    <div id="bar"><i></i></div>
+    <div id="status">No frames yet.</div>
+    <div class="actions">
+      <button class="btn" id="run" disabled>Stack</button>
+    </div>
+  </div>
+
+  <div class="card" id="result">
+    <canvas id="out"></canvas>
+    <div class="stats" id="stats"></div>
+    <div class="actions">
+      <a class="btn" id="save" download="stacked.jpg">Save image</a>
+      <button class="btn ghost" id="again">Stack again</button>
+    </div>
+    <p class="hint">Alignment corrects drift, not rotation. A phone left still for a few minutes stacks cleanly; a long untracked session rotates the sky and smears the corners.</p>
+  </div>
+
+  <footer>Astro Stacker v1.0 · build 2026-12-14a — runs entirely on this device</footer>
+</main>
+
+<script>
+(function(){
+'use strict';
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const state = {
+  files: [], align: true, stretch: 20, maxW: 1600, flat: false,
+  running: false, last: null
+};
+
+/* ---------- DNG: pull the JPEG preview out of the TIFF ---------- */
+function extractDngPreview(bytes){
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const bom = dv.getUint16(0, false);
+  const le = bom === 0x4949;
+  if (!le && bom !== 0x4D4D) return null;
+  if (dv.getUint16(2, le) !== 42) return null;
+  let ifd = dv.getUint32(4, le);
+  const seen = new Set();
+
+  const readIFD = (off) => {
+    if (off <= 0 || off + 2 > dv.byteLength || seen.has(off)) return null;
+    seen.add(off);
+    const n = dv.getUint16(off, le);
+    if (off + 2 + n * 12 > dv.byteLength) return null;
+    const out = {};
+    for (let i = 0; i < n; i++){
+      const e = off + 2 + i * 12;
+      const tag = dv.getUint16(e, le);
+      const type = dv.getUint16(e + 2, le);
+      const count = dv.getUint32(e + 4, le);
+      const value = type === 3 ? dv.getUint16(e + 8, le) : dv.getUint32(e + 8, le);
+      out[tag] = { type, count, value, entry: e };
+    }
+    return out;
+  };
+  const nextOff = (o) => { try { const n = dv.getUint16(o, le); return dv.getUint32(o + 2 + n * 12, le); } catch(e){ return 0; } };
+  const slice = (off, len) => bytes.subarray(off, off + len);
+
+  const tryIFD = (off) => {
+    const d = readIFD(off);
+    if (!d) return null;
+    if (d[513] && d[514] && d[513].value + d[514].value <= bytes.length) return slice(d[513].value, d[514].value);
+    if (d[330]){
+      let sub = d[330].value;
+      if (d[330].count > 1) sub = dv.getUint32(d[330].entry + 8, le);
+      const got = tryIFD(sub);
+      if (got) return got;
+    }
+    if (d[273] && d[279] && d[259] && d[259].value === 7) return slice(d[273].value, d[279].value);
+    return null;
+  };
+
+  let got = tryIFD(ifd);
+  if (got) return got;
+  let nxt = nextOff(ifd);
+  for (let i = 0; i < 3 && nxt; i++){ got = tryIFD(nxt); if (got) return got; nxt = nextOff(nxt); }
+  return null;
+}
+
+async function decodeFile(file){
+  if (/\.dng$/i.test(file.name)){
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const jpg = extractDngPreview(bytes);
+    if (!jpg) throw new Error('no preview inside');
+    return await createImageBitmap(new Blob([jpg], { type: 'image/jpeg' }));
+  }
+  return await createImageBitmap(file);
+}
+
+/* ---------- star centroid, for lining frames up ---------- */
+function starCentroid(ctx, w, h){
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let max = 0;
+  for (let i = 0; i < d.length; i += 4){
+    const l = d[i]*0.3 + d[i+1]*0.59 + d[i+2]*0.11;
+    if (l > max) max = l;
+  }
+  const cut = Math.max(40, max * 0.75);
+  let sx = 0, sy = 0, n = 0;
+  for (let i = 0, p = 0; i < d.length; i += 4, p++){
+    const l = d[i]*0.3 + d[i+1]*0.59 + d[i+2]*0.11;
+    if (l > cut){ sx += p % w; sy += (p / w) | 0; n++; }
+  }
+  return n ? { x: sx / n, y: sy / n } : null;
+}
+
+/* ---------- background removal + stretch ---------- */
+function processImage(cv, K){
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const w = cv.width, h = cv.height;
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let n = 0;
+  for (let i = 0; i + 3 < d.length; i += 4 * 5){ hist[0][d[i]]++; hist[1][d[i+1]]++; hist[2][d[i+2]]++; n++; }
+  const pct = (ch, p) => { let t = 0; const target = n * p; for (let i = 0; i < 256; i++){ t += hist[ch][i]; if (t >= target) return i; } return 0; };
+
+  const bg = [pct(0,.30), pct(1,.30), pct(2,.30)];
+  const bgMax = Math.max(bg[0], bg[1], bg[2], 1);
+  const denom = Math.asinh(K);
+  const lut = [0,1,2].map(ch => {
+    const gain = bgMax / Math.max(bg[ch], 1);
+    const L = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++){
+      let x = (v - bg[ch]) * gain;
+      if (x < 0) x = 0;
+      L[v] = 255 * Math.asinh(K * x / 255) / denom;
+    }
+    return L;
+  });
+  const top = Math.max(lut[0][255], lut[1][255], lut[2][255], 1);
+  const norm = 255 / top;
+  if (norm > 1) lut.forEach(L => { for (let v = 0; v < 256; v++) L[v] = L[v] * norm; });
+
+  let stars = 0;
+  for (let i = 0; i < d.length; i += 4){
+    const r = lut[0][d[i]], g = lut[1][d[i+1]], b = lut[2][d[i+2]];
+    d[i] = r; d[i+1] = g; d[i+2] = b;
+    if (r > 235 && g > 235 && b > 235) stars++;
+  }
+  ctx.putImageData(img, 0, 0);
+  return { stars, bg };
+}
+
+/* ---------- vignette lift ---------- */
+function flatten(cv){
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const w = cv.width, h = cv.height;
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const cx = w / 2, cy = h / 2, rmax = Math.hypot(cx, cy);
+  for (let y = 0; y < h; y++){
+    for (let x = 0; x < w; x++){
+      const r = Math.hypot(x - cx, y - cy) / rmax;
+      const gain = 1 + 0.75 * r * r;             // lift the corners
+      const i = (y * w + x) * 4;
+      d[i] = Math.min(255, d[i] * gain);
+      d[i+1] = Math.min(255, d[i+1] * gain);
+      d[i+2] = Math.min(255, d[i+2] * gain);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* ---------- the stack ---------- */
+async function stack(){
+  if (state.running || !state.files.length) return;
+  state.running = true;
+  $('#run').disabled = true;
+  $('#result').classList.remove('on');
+  $('#bar').classList.add('on');
+  const total = state.files.length;
+  const setBar = (f, txt) => { $('#bar i').style.width = Math.round(f*100) + '%'; $('#status').textContent = txt; };
+
+  const acc = document.createElement('canvas');
+  const actx = acc.getContext('2d', { willReadFrequently: true });
+  const scratch = document.createElement('canvas');
+  const sctx = scratch.getContext('2d', { willReadFrequently: true });
+  const probe = document.createElement('canvas');
+  probe.width = 400; probe.height = 300;
+  const pctx = probe.getContext('2d', { willReadFrequently: true });
+
+  let ref = null, done = 0, skipped = 0, W = 0, H = 0, aligned = 0;
+
+  for (let i = 0; i < total; i++){
+    setBar(i / total, 'Reading ' + (i+1) + ' of ' + total + '…');
+    let bmp = null;
+    try { bmp = await decodeFile(state.files[i]); }
+    catch (e) { skipped++; continue; }
+
+    if (!W){
+      W = Math.min(bmp.width, state.maxW);
+      H = Math.round(bmp.height * (W / bmp.width));
+      acc.width = W; acc.height = H;
+      scratch.width = W; scratch.height = H;
+      actx.fillStyle = '#000'; actx.fillRect(0, 0, W, H);
+    }
+
+    let dx = 0, dy = 0;
+    if (state.align){
+      pctx.clearRect(0, 0, 400, 300);
+      pctx.drawImage(bmp, 0, 0, 400, 300);
+      const c = starCentroid(pctx, 400, 300);
+      if (!ref && c) ref = c;
+      if (ref && c){ dx = (ref.x - c.x) * (W/400); dy = (ref.y - c.y) * (H/300); aligned++; }
+    }
+
+    sctx.clearRect(0, 0, W, H);
+    sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H);
+    sctx.drawImage(bmp, dx, dy, W, H);
+
+    actx.globalAlpha = 1 / (done + 1);
+    actx.drawImage(scratch, 0, 0);
+    actx.globalAlpha = 1;
+    done++;
+    if (bmp.close) bmp.close();
+    await sleep(0);
+  }
+
+  if (!done){
+    setBar(0, 'Nothing readable — no frames had a usable image inside.');
+    state.running = false; $('#run').disabled = false;
+    return;
+  }
+
+  setBar(0.95, 'Removing sky glow and stretching…');
+  await sleep(30);
+  const res = processImage(acc, state.stretch);
+  if (state.flat) flatten(acc);
+
+  const out = $('#out');
+  out.width = W; out.height = H;
+  out.getContext('2d').drawImage(acc, 0, 0);
+  $('#stats').innerHTML =
+    '<span class="stat"><b>' + done + '</b> frames</span>' +
+    '<span class="stat"><b>' + res.stars + '</b> star px</span>' +
+    '<span class="stat">sky <b>' + res.bg.join('/') + '</b></span>' +
+    (skipped ? '<span class="stat">skipped <b>' + skipped + '</b></span>' : '') +
+    (state.align ? '<span class="stat">aligned <b>' + aligned + '</b></span>' : '');
+
+  state.last = acc;
+  $('#save').href = out.toDataURL('image/jpeg', 0.94);
+  $('#result').classList.add('on');
+  setBar(1, 'Done — ' + done + ' frames stacked.');
+  state.running = false;
+  $('#run').disabled = false;
+  if (res.stars < 3) $('#status').textContent = 'Done, but no stars were found. Check the frames are of the sky and not a lit wall.';
+}
+
+/* ---------- files ---------- */
+function addFiles(list){
+  const ok = Array.from(list || []).filter(f => /(\.dng|\.jpe?g|\.png)$/i.test(f.name));
+  if (!ok.length) return;
+  state.files = state.files.concat(ok);
+  renderFiles();
+}
+
+function renderFiles(){
+  const box = $('#files');
+  box.innerHTML = '';
+  state.files.slice(0, 12).forEach(f => {
+    const s = document.createElement('span');
+    s.className = 'chip';
+    s.textContent = f.name;
+    box.appendChild(s);
+  });
+  if (state.files.length > 12){
+    const s = document.createElement('span');
+    s.className = 'chip';
+    s.textContent = '+' + (state.files.length - 12) + ' more';
+    box.appendChild(s);
+  }
+  $('#status').textContent = state.files.length ? state.files.length + ' frames ready.' : 'No frames yet.';
+  $('#run').disabled = !state.files.length || state.running;
+}
+
+/* ---------- wiring ---------- */
+$('#pick').addEventListener('click', () => $('#fileInput').click());
+$('#fileInput').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+
+const drop = $('#drop');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('drag'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('drag'); }));
+drop.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files); });
+
+$('#swAlign').addEventListener('click', e => { state.align = !state.align; e.currentTarget.classList.toggle('on', state.align); });
+$('#swFlat').addEventListener('click', e => { state.flat = !state.flat; e.currentTarget.classList.toggle('on', state.flat); });
+
+function seg(sel, key, num){
+  document.querySelectorAll(sel + ' button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll(sel + ' button').forEach(x => x.classList.toggle('on', x === b));
+      state[key] = num ? parseInt(b.dataset.v, 10) : b.dataset.v;
+    });
+  });
+}
+seg('#segStretch', 'stretch', true);
+seg('#segWidth', 'maxW', true);
+
+$('#run').addEventListener('click', stack);
+$('#again').addEventListener('click', () => { $('#result').classList.remove('on'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+
+renderFiles();
+})();
+</script>
+</body>
+</html>
